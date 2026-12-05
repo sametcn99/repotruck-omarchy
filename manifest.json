@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.sametcn99.repotruck",
+  "name": "repotruck",
+  "version": "1.0.0",
+  "author": "sametcn99",
+  "license": "MIT",
+  "description": "Workspace status and local repository shortcuts for repotruck.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "repotruck",
+    "description": "Open the repotruck workspace dashboard from the bar.",
+    "category": "Utilities",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
