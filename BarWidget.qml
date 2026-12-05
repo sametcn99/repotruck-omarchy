@@ -420,18 +420,21 @@ Ui.BarWidget {
 
         Rectangle {
           Layout.fillWidth: true
+          visible: githubRow.visible
           implicitHeight: 1
           color: Commons.Style.normalBorderFor(Commons.Color.popups.text, Commons.Color.accent)
         }
         RowLayout {
+          id: githubRow
+
           Layout.fillWidth: true
+          visible: root.starState !== "checking" && root.starState !== "starred"
           Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             font.pixelSize: Commons.Style.font.caption
-            text: root.starState === "checking" ? strings.t("starChecking")
+            text: !githubRow.visible ? ""
                 : root.starState === "submitting" ? strings.t("starSubmitting")
-                : root.starState === "starred" ? strings.t("starred").arg(root.starAccount)
                 : root.starState === "unsupported" ? strings.t("starUnsupported")
                 : root.starState === "auth-required" ? strings.t("starAuthRequired")
                 : root.starState === "auth-expired" ? strings.t("starAuthExpired")
