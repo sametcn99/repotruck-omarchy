@@ -213,15 +213,12 @@ Ui.BarWidget {
       else root.open()
     }
 
-    Image {
+    TruckIcon {
       anchors.centerIn: parent
       width: Math.min(root.width, root.height) - Commons.Style.space(5)
       height: width
-      sourceSize.width: width * 2
-      sourceSize.height: height * 2
-      source: Qt.resolvedUrl("assets/repotruck.svg")
+      tint: trigger.foreground
       scale: trigger.pressScale
-      mipmap: true
     }
   }
 
@@ -245,12 +242,10 @@ Ui.BarWidget {
 
       RowLayout {
         Layout.fillWidth: true
-        Image {
-          source: Qt.resolvedUrl("assets/repotruck.svg")
-          sourceSize.width: Commons.Style.space(52)
-          sourceSize.height: Commons.Style.space(52)
+        TruckIcon {
           Layout.preferredWidth: Commons.Style.space(26)
           Layout.preferredHeight: Layout.preferredWidth
+          tint: Commons.Color.popups.text
         }
         ColumnLayout {
           Layout.fillWidth: true
