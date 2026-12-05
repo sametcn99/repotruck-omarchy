@@ -2,7 +2,17 @@
 
 Open a compact [repotruck](https://github.com/sametcn99/repotruck) dashboard from your Omarchy bar. Check workspace status, search tracked repositories, open them in your file manager, editor or terminal, and pin the ones you use most.
 
-![repotruck truck icon in the Omarchy bar](preview.png)
+## Screenshots
+
+Captured from the Omarchy widget using a demo workspace and a mock GitHub account.
+
+### Workspace overview
+
+![repotruck overview with eight tracked repositories, Git status, and the Star on GitHub action](assets/screenshots/overview.png)
+
+### Local repositories
+
+![Local repository search for studio, with folder, terminal, editor, and copy-path actions](assets/screenshots/local-repositories.png)
 
 ## Install the widget
 
