@@ -10,8 +10,8 @@ Ui.BarWidget {
   id: root
 
   moduleName: "io.github.sametcn99.repotruck"
-  implicitWidth: vertical ? barSize : Commons.Style.bar.iconSlot
-  implicitHeight: vertical ? Commons.Style.bar.iconSlot : barSize
+  implicitWidth: root.vertical ? root.barSize : Commons.Style.bar.iconSlot
+  implicitHeight: root.vertical ? Commons.Style.bar.iconSlot : root.barSize
 
   readonly property string installUrl: "https://sametcn99.github.io/repotruck/#install"
   property bool opened: false
@@ -46,6 +46,13 @@ Ui.BarWidget {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
+  onUnderFullscreenChanged: if (root.underFullscreen) root.close()
+
+  function slotOffset(extraSpace, alongBar) {
+    if (!alongBar || root.fixedEdge === "center") return extraSpace / 2
+    return root.fixedEdge === "end" ? extraSpace : 0
+  }
+
   function cli(args) {
     const command = ["/usr/bin/env", "PATH=" + executablePath]
     if (interpreter) command.push(interpreter)
@@ -67,6 +74,9 @@ Ui.BarWidget {
     if (busy) return
     installation = "checking"
     feedbackText = ""
+    starState = "checking"
+    starAccount = ""
+    starError = ""
     const finder = decodeURIComponent(String(Qt.resolvedUrl("find-repotruck.sh")).replace(/^file:\/\//, ""))
     discovery.run(["/usr/bin/bash", finder, overridePath || ""])
   }
@@ -101,6 +111,7 @@ Ui.BarWidget {
     if (starCall.busy || !executable) return
     starState = "checking"
     starError = ""
+    // repotruck shares its confirmed star status with the terminal dashboard.
     starCall.run(cli(["about", "star-status", "--json"]))
   }
 
@@ -177,7 +188,8 @@ Ui.BarWidget {
     id: starCall
     onFinished: function(code, output) {
       const data = Model.json(output)
-      if (code !== 0 || !data || data.ok !== true || typeof data.account !== "string") {
+      if (code !== 0 || !data || data.ok !== true || typeof data.account !== "string"
+          || !data.account || typeof data.starred !== "boolean") {
         root.starAccount = ""
         root.starState = data && (data.reason === "auth-required" || data.reason === "auth-expired")
           ? data.reason : (!data && code !== 124 ? "unsupported" : "error")
@@ -200,7 +212,10 @@ Ui.BarWidget {
   Ui.WidgetButton {
     id: trigger
 
-    anchors.fill: parent
+    width: Math.min(root.width, root.implicitWidth)
+    height: Math.min(root.height, root.implicitHeight)
+    x: root.slotOffset(root.width - width, !root.vertical)
+    y: root.slotOffset(root.height - height, root.vertical)
     bar: root.bar
     keepSpace: true
     hasVisualContent: true
@@ -215,7 +230,7 @@ Ui.BarWidget {
 
     TruckIcon {
       anchors.centerIn: parent
-      width: Math.min(root.width, root.height) - Commons.Style.space(5)
+      width: Math.max(0, Math.min(trigger.width, trigger.height) - Commons.Style.space(5))
       height: width
       tint: trigger.foreground
       scale: trigger.pressScale
