@@ -526,30 +526,32 @@ Ui.BarWidget {
             root.selectedKey = root.results[currentIndex].key
           onActiveFocusChanged: if (activeFocus && currentIndex >= 0 && currentIndex < root.results.length)
             root.selectedKey = root.results[currentIndex].key
-          Keys.onReturnPressed: if (currentIndex >= 0) root.openRepo(root.results[currentIndex], "file-manager")
+          Keys.onReturnPressed: root.openRepo(root.currentRepo, "file-manager")
 
           delegate: RowLayout {
             id: repoRow
+            required property int index
             required property var modelData
             width: list.width
             height: Commons.Style.space(32)
+
+            function selectRepo() {
+              list.currentIndex = index
+              root.selectedKey = modelData.key
+            }
+
             Action {
               Layout.fillWidth: true
-              enabled: true
               selected: root.currentRepo !== null && root.currentRepo.key === repoRow.modelData.key
               text: repoRow.modelData.key
-              onClicked: root.selectedKey = repoRow.modelData.key
+              onClicked: repoRow.selectRepo()
             }
             Label {
               Layout.maximumWidth: Math.floor(list.width * 0.25)
               elide: Text.ElideRight
               text: root.repoState(repoRow.modelData)
               font.pixelSize: Commons.Style.font.caption
-            }
-            Action {
-              enabled: !repoRow.modelData.missing && !launchCall.busy
-              text: strings.t("folder")
-              onClicked: root.openRepo(repoRow.modelData, "file-manager")
+              TapHandler { onTapped: repoRow.selectRepo() }
             }
           }
         }
@@ -568,8 +570,15 @@ Ui.BarWidget {
             onClicked: root.togglePin()
           }
         }
-        RowLayout {
+        Flow {
+          Layout.fillWidth: true
           visible: root.currentRepo !== null
+          spacing: Commons.Style.space(3)
+          Action {
+            enabled: root.currentRepo !== null && !root.currentRepo.missing && !launchCall.busy
+            text: strings.t("folder")
+            onClicked: root.openRepo(root.currentRepo, "file-manager")
+          }
           Action {
             enabled: root.currentRepo !== null && !root.currentRepo.missing && !launchCall.busy
             text: strings.t("terminal")

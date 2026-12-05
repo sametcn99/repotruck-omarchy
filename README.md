@@ -12,7 +12,7 @@ Captured from the Omarchy widget using a demo workspace and a mock GitHub accoun
 
 ### Local repositories
 
-![Local repository search for studio, with folder, terminal, editor, and copy-path actions](assets/screenshots/local-repositories.png)
+![Local repository search for studio, with the selected repository's actions below the list](assets/screenshots/local-repositories.png)
 
 ## Dependencies
 
@@ -31,7 +31,7 @@ The widget looks for repotruck in the desktop session's PATH and common Linux in
 
 ## Use the widget
 
-Click the truck in the bar. **Local repositories** opens a searchable list for the configured default workspace. Click **Open folder** to reveal a repository in the file manager, or select its name to see the editor, terminal, copy and pin actions. **Open dashboard** opens repotruck's full terminal interface, including sync. Press Escape to close the popup.
+Click the truck in the bar. **Local repositories** opens a searchable list for the configured default workspace. Select a repository to see its path and actions below the list. **Open folder** reveals the selected repository in the file manager. You can also open it in your editor or terminal, copy its path, or pin it. **Open dashboard** opens repotruck's full terminal interface, including sync. Press Escape to close the popup.
 
 The widget uses repotruck's current GitHub session and shows **Star on GitHub** for an account that hasn't starred the project. When repotruck has saved a confirmed star for that session, the widget uses the same local record as the terminal dashboard and keeps the star row hidden. The local workspace stays usable on CLI versions without `about star-status`. Path and alias search and the editor and copy actions require a CLI version that includes them in `status --json`.
 
