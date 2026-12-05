@@ -14,6 +14,8 @@ Ui.BarWidget {
   implicitHeight: root.vertical ? Commons.Style.bar.iconSlot : root.barSize
 
   readonly property string installUrl: "https://sametcn99.github.io/repotruck/#install"
+  // The bar host exposes this flag starting with Omarchy 4.6.
+  readonly property bool fullscreenBlocked: "underFullscreen" in root && root["underFullscreen"] === true
   property bool opened: false
   property bool browsing: false
   property bool showPath: false
@@ -46,7 +48,7 @@ Ui.BarWidget {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  onUnderFullscreenChanged: if (root.underFullscreen) root.close()
+  onFullscreenBlockedChanged: if (root.fullscreenBlocked) root.close()
 
   function slotOffset(extraSpace, alongBar) {
     if (!alongBar || root.fixedEdge === "center") return extraSpace / 2
@@ -60,7 +62,7 @@ Ui.BarWidget {
   }
 
   function open() {
-    if (opened || !bar || underFullscreen) return
+    if (opened || !bar || fullscreenBlocked) return
     browsing = false
     showPath = false
     feedbackText = ""
