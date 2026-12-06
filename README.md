@@ -29,6 +29,10 @@ omarchy plugin add https://github.com/sametcn99/repotruck-omarchy.git --enable
 
 The widget looks for repotruck in the desktop session's PATH and common Linux installation locations. If repotruck cannot be found, the popup links to the installation guide. To use a custom launcher, choose **Choose executable path**, enter its absolute path, and select **Verify path**. Successful verification saves that path under `${XDG_CONFIG_HOME:-$HOME/.config}/repotruck-omarchy/executable`.
 
+Once a custom launcher is saved, the widget uses that path for discovery and repotruck actions. If the saved launcher fails verification, the popup shows the error. Choose another path and verify it, or select **Use automatic discovery** to clear the saved choice and search again.
+
+If a JavaScript launcher needs the Bun fallback, install Bun in the desktop session's PATH or one of its standard installation locations.
+
 ## Use the widget
 
 Click the truck in the bar. **Local repositories** opens a searchable list for the configured default workspace. Select a repository to see its path and actions below the list. **Open folder** reveals the selected repository in the file manager. You can also open it in your editor or terminal, copy its path, or pin it. **Open dashboard** opens repotruck's full terminal interface, including sync. Press Escape to close the popup.

@@ -1,14 +1,33 @@
 #!/bin/bash
 # Resolve only known local launchers. Output: executable, optional interpreter, PATH.
-set -u
+set -uo pipefail
 
 config="${XDG_CONFIG_HOME:-$HOME/.config}/repotruck-omarchy"
-configured=
-if [[ -r "$config/executable" ]]; then
-  IFS= read -r configured < "$config/executable"
-fi
+selection="$config/executable"
 override=${1:-}
+if [[ "$override" == --reset ]]; then
+  /usr/bin/rm -f -- "$selection" || exit 4
+  override=
+fi
 [[ -z "$override" || "$override" == /* ]] || exit 2
+
+if [[ -e "$config" || -L "$config" ]]; then
+  [[ -d "$config" && -x "$config" ]] || exit 3
+fi
+
+selected=$override
+failure=1
+if [[ -n "$override" ]]; then
+  failure=2
+elif [[ -e "$selection" || -L "$selection" ]]; then
+  failure=3
+  [[ -f "$selection" && -r "$selection" ]] || exit 3
+  # A successful read here means the file reached the byte limit or contained a NUL.
+  if LC_ALL=C IFS= read -r -d '' -n 4097 selected < "$selection"; then exit 3; fi
+  selected=${selected%$'\n'}
+  [[ "$selected" == /* ]] || exit 3
+fi
+
 installer_bin=${REPOTRUCK_INSTALL_BIN:-$HOME/.local/bin}
 bun_bin=${BUN_INSTALL:-$HOME/.bun}/bin
 data_dir=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -36,43 +55,37 @@ for dir in "${dirs[@]}"; do
   [[ -z ${seen_dirs["$dir"]+set} ]] || continue
   seen_dirs["$dir"]=1
   effective_path+="${effective_path:+:}$dir"
-  [[ ! -x "$dir/repotruck" ]] || candidates+=("$dir/repotruck")
+  [[ -n "$selected" || ! -x "$dir/repotruck" ]] || candidates+=("$dir/repotruck")
 done
 
-found=0
 probe() {
-  local program=$1 interpreter=$2 command_path=$3 version
-  if [[ -n "$interpreter" ]]; then
-    version=$(PATH="$command_path" timeout -k 1 3 "$interpreter" "$program" --version 2>/dev/null) || return 1
-  else
-    version=$(PATH="$command_path" timeout -k 1 3 "$program" --version 2>/dev/null) || return 1
-  fi
-  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.+-]+)?$ ]]
+  local command_path=$1 version
+  shift
+  version=$(PATH="$command_path" /usr/bin/timeout -k 1 3 "$@" --version 2>/dev/null | /usr/bin/head -c 129) ||
+    return 1
+  [[ ${#version} -le 128 && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.+-]+)?$ ]]
 }
 
-if [[ -n "$override" ]]; then
-  candidates=("$override")
-elif [[ -n "$configured" ]]; then
-  candidates=("$configured" "${candidates[@]}")
-fi
+if [[ -n "$selected" ]]; then candidates=("$selected"); fi
 for program in "${candidates[@]}"; do
   [[ "$program" == /* && "$program" != *$'\n'* && "$program" != *:* && -f "$program" && -x "$program" ]] || continue
   [[ -z ${seen_candidates["$program"]+set} ]] || continue
   seen_candidates["$program"]=1
-  found=1
-  command_path="${program%/*}:$effective_path"
+  if (( failure == 1 )); then failure=2; fi
+  program_dir=${program%/*}
+  command_path="${program_dir:-/}:$effective_path"
   interpreter=
-  if ! probe "$program" "$interpreter" "$command_path"; then
-    target=$(readlink -f -- "$program")
+  if ! probe "$command_path" "$program"; then
+    target=$(/usr/bin/readlink -f -- "$program") || continue
     [[ "$target" == *.js ]] || continue
-    interpreter=$(PATH="$command_path" type -P bun) || continue
-    probe "$program" "$interpreter" "$command_path" || continue
+    interpreter=$(PATH="$effective_path" type -P bun) || continue
+    probe "$command_path" "$interpreter" "$program" || continue
   fi
   if [[ -n "$override" ]]; then
-    mkdir -p -- "$config" || exit 2
-    staged=$(mktemp -- "$config/.executable.XXXXXX") || exit 2
-    if ! printf '%s\n' "$program" > "$staged" || ! mv -f -- "$staged" "$config/executable"; then
-      rm -f -- "$staged"
+    /usr/bin/mkdir -p -- "$config" || exit 2
+    staged=$(/usr/bin/mktemp -- "$config/.executable.XXXXXX") || exit 2
+    if ! printf '%s\n' "$program" > "$staged" || ! /usr/bin/mv -fT -- "$staged" "$selection"; then
+      /usr/bin/rm -f -- "$staged"
       exit 2
     fi
   fi
@@ -80,5 +93,4 @@ for program in "${candidates[@]}"; do
   exit 0
 done
 
-if [[ -n "$override" || -n "$configured" || "$found" == 1 ]]; then exit 2; fi
-exit 1
+exit "$failure"

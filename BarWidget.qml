@@ -20,6 +20,7 @@ Ui.BarWidget {
   property bool browsing: false
   property bool showPath: false
   property string installation: "checking"
+  readonly property bool selectionBlocked: installation === "savedUnusable" || installation === "resetFailed"
   property string executable: ""
   property string interpreter: ""
   property string executablePath: ""
@@ -72,7 +73,7 @@ Ui.BarWidget {
 
   function close() { opened = false }
 
-  function refresh(overridePath) {
+  function refresh(launcherRequest) {
     if (busy) return
     installation = "checking"
     feedbackText = ""
@@ -80,7 +81,7 @@ Ui.BarWidget {
     starAccount = ""
     starError = ""
     const finder = decodeURIComponent(String(Qt.resolvedUrl("find-repotruck.sh")).replace(/^file:\/\//, ""))
-    discovery.run(["/usr/bin/bash", finder, overridePath || ""])
+    discovery.run(["/usr/bin/bash", finder, launcherRequest || ""])
   }
 
   function openDashboard(args) {
@@ -138,7 +139,12 @@ Ui.BarWidget {
     onFinished: function(code, output) {
       const parts = output.replace(/\n$/, "").split("\n")
       if (code !== 0 || parts.length !== 3 || !parts[0].startsWith("/") || !parts[2]) {
-        root.installation = code === 1 ? "missing" : "unusable"
+        switch (code) {
+        case 1: root.installation = "missing"; break
+        case 3: root.installation = "savedUnusable"; break
+        case 4: root.installation = "resetFailed"; break
+        default: root.installation = "unusable"; break
+        }
         root.executable = ""
         return
       }
@@ -305,27 +311,33 @@ Ui.BarWidget {
 
       ColumnLayout {
         Layout.fillWidth: true
-        visible: root.installation === "missing" || root.installation === "unusable"
+        visible: root.installation === "missing" || root.installation === "unusable" || root.selectionBlocked
         spacing: Commons.Style.space(8)
         Label {
           Layout.fillWidth: true
-          text: strings.t(root.installation === "missing" ? "notInstalled" : "unusable")
+          text: strings.t(root.installation === "missing" ? "notInstalled" : root.installation)
           font.bold: true
           wrapMode: Text.Wrap
         }
         Label {
           Layout.fillWidth: true
           wrapMode: Text.WordWrap
-          text: strings.t("installHelp")
+          text: strings.t(root.selectionBlocked ? "savedLauncherHelp" : "installHelp")
         }
         RowLayout {
           Action {
+            visible: !root.selectionBlocked
             text: strings.t("install")
             onClicked: Qt.openUrlExternally(root.installUrl)
           }
           Action {
             text: strings.t("refresh")
             onClicked: root.refresh("")
+          }
+          Action {
+            visible: root.selectionBlocked
+            text: strings.t("resetLauncher")
+            onClicked: root.refresh("--reset")
           }
         }
       }
