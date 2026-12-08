@@ -17,7 +17,6 @@ Ui.BarWidget {
   // The bar host exposes this flag starting with Omarchy 4.6.
   readonly property bool fullscreenBlocked: "underFullscreen" in root && root["underFullscreen"] === true
   property bool opened: false
-  property bool browsing: false
   property bool showPath: false
   property string installation: "checking"
   readonly property bool selectionBlocked: installation === "savedUnusable" || installation === "resetFailed"
@@ -25,12 +24,15 @@ Ui.BarWidget {
   property string interpreter: ""
   property string executablePath: ""
   property string workspace: ""
+  property string enterpriseHost: ""
+  property var scannedRepos: null
+  property bool checkoutScanFailed: false
   property string lastSync: ""
   property var repos: []
   property var pinned: []
   property bool pinsReady: false
   property string query: ""
-  property string filter: "all"
+  property string filterOverride: ""
   property string selectedKey: ""
   property string workspaceError: ""
   property string feedbackText: ""
@@ -38,11 +40,25 @@ Ui.BarWidget {
   property string starAccount: ""
   property string starError: ""
   readonly property var attention: repos.filter(Model.attention)
-  readonly property var results: Model.matching(repos, pinned, filter, query)
+  readonly property string filter: {
+    if (filterOverride) return filterOverride
+    if (attention.length > 0) return "attention"
+    if (pinsReady && repos.some(repo => pinned.includes(repo.key.toLowerCase()))) return "pinned"
+    return "all"
+  }
+  readonly property bool loadingRepos: statusCall.busy || (pinCall.busy && !pinsReady && attention.length === 0)
+  readonly property var repoUrl: Model.githubRepoUrl(query, enterpriseHost)
+  readonly property var trackedUrlRepo: repoUrl ? repos.find(repo => repo.key.toLowerCase() === repoUrl.key) : null
+  readonly property bool hasTrackedCheckout: !!trackedUrlRepo && !trackedUrlRepo.missing
+  readonly property bool hasUntrackedCheckout: !!repoUrl && scannedRepos !== null && scannedRepos.includes(repoUrl.key)
+  readonly property bool canCloneRepo: installation === "ready" && !!workspace && !loadingRepos && !cloneConfig.busy
+    && !!repoUrl && !hasTrackedCheckout && !hasUntrackedCheckout && scannedRepos !== null
+  readonly property var results: repoUrl ? (trackedUrlRepo ? [trackedUrlRepo] : []) : Model.matching(repos, pinned, filter, query)
   readonly property var currentRepo: results.find(repo => repo.key === selectedKey) || results[0] || null
   readonly property string localPath: Model.localPath(workspace, currentRepo)
+  readonly property bool canOpenRepo: !!executable && !!workspace && currentRepo !== null && !currentRepo.missing
   readonly property bool currentPinned: currentRepo !== null && pinned.includes(currentRepo.key.toLowerCase())
-  readonly property bool busy: discovery.busy || statusCall.busy || pinCall.busy || starCall.busy
+  readonly property bool busy: discovery.busy || statusCall.busy || pinCall.busy || starCall.busy || cloneConfig.busy || checkoutScan.busy
   readonly property string localeSync: lastSync
     ? new Date(lastSync).toLocaleString(Qt.locale(Commons.I18n.formatLocale), Locale.ShortFormat)
     : strings.t("never")
@@ -64,7 +80,9 @@ Ui.BarWidget {
 
   function open() {
     if (opened || !bar || fullscreenBlocked) return
-    browsing = false
+    filterOverride = ""
+    query = ""
+    selectedKey = ""
     showPath = false
     feedbackText = ""
     opened = true
@@ -76,6 +94,9 @@ Ui.BarWidget {
   function refresh(launcherRequest) {
     if (busy) return
     installation = "checking"
+    enterpriseHost = ""
+    scannedRepos = null
+    checkoutScanFailed = false
     feedbackText = ""
     starState = "checking"
     starAccount = ""
@@ -84,19 +105,26 @@ Ui.BarWidget {
     discovery.run(["/usr/bin/bash", finder, launcherRequest || ""])
   }
 
-  function openDashboard(args) {
-    Quickshell.execDetached(["omarchy-launch-tui", "--title=repotruck"].concat(cli(args)))
+  function launchInTerminal(command) {
+    Quickshell.execDetached(["omarchy-launch-tui", "--title=repotruck"].concat(command))
     close()
   }
 
-  function openRepo(repo, target) {
-    if (!repo || repo.missing || !workspace || launchCall.busy) return
-    if (target === "editor") {
-      const path = Model.localPath(workspace, repo)
-      if (path) launchCall.run(["omarchy-launch-editor", path])
-      return
+  function openRepo() {
+    if (!canOpenRepo) return
+    const picker = decodeURIComponent(String(Qt.resolvedUrl("open-in.sh")).replace(/^file:\/\//, ""))
+    launchInTerminal(["/usr/bin/bash", picker, workspace, currentRepo.key].concat(cli([])))
+  }
+
+  function cloneRepo() {
+    if (!canCloneRepo) return
+    const args = ["clone", "--dir", workspace]
+    if (repoUrl.host === "github.com" && enterpriseHost) {
+      args.push("--base-url", "https://api.github.com")
     }
-    launchCall.run(cli(["open", "--dir", workspace, "--", repo.key, target]))
+    args.push("--", repoUrl.url)
+    const launcher = decodeURIComponent(String(Qt.resolvedUrl("clone-in-terminal.sh")).replace(/^file:\/\//, ""))
+    launchInTerminal(["/usr/bin/bash", launcher].concat(cli(args)))
   }
 
   function togglePin() {
@@ -155,7 +183,39 @@ Ui.BarWidget {
       root.showPath = false
       root.workspaceError = ""
       statusCall.run(root.cli(["status", "--json"]))
+      cloneConfig.run(root.cli(["config", "get", "github.baseUrl"]))
       root.checkStar()
+    }
+  }
+
+  CliCall {
+    id: cloneConfig
+    onFinished: function(code, output) {
+      const match = /^github\.baseUrl: https:\/\/([a-z0-9.-]+)(?::\d+)?(?:\/api\/v3)? \(settings\)$/i.exec(output.trim())
+      root.enterpriseHost = code === 0 && match && match[1].toLowerCase() !== "api.github.com"
+        ? match[1].toLowerCase() : ""
+    }
+  }
+
+  Timer {
+    interval: 250
+    running: root.opened && root.installation === "ready" && !!root.workspace && !root.loadingRepos
+      && !!root.repoUrl && !root.hasTrackedCheckout && root.scannedRepos === null
+      && !root.checkoutScanFailed && !checkoutScan.busy
+    onTriggered: checkoutScan.run(root.cli(["scan", "--dir", root.workspace, "--json"]))
+  }
+
+  CliCall {
+    id: checkoutScan
+    onFinished: function(code, output) {
+      const data = Model.json(output)
+      if (code !== 0 || !data || data.ok !== true || data.root !== root.workspace || !Array.isArray(data.unregistered)) {
+        root.checkoutScanFailed = true
+        return
+      }
+      root.scannedRepos = data.unregistered
+        .filter(repo => repo && typeof repo.owner === "string" && typeof repo.name === "string")
+        .map(repo => (repo.owner + "/" + repo.name).toLowerCase())
     }
   }
 
@@ -209,14 +269,6 @@ Ui.BarWidget {
     }
   }
 
-  CliCall {
-    id: launchCall
-    timeoutMs: 8000
-    onFinished: function(code, _) {
-      if (code !== 0 && code !== 124) feedbackText = strings.t("launchError")
-    }
-  }
-
   Ui.WidgetButton {
     id: trigger
 
@@ -252,7 +304,7 @@ Ui.BarWidget {
     owner: root
     bar: root.bar
     open: root.opened && root.bar !== null
-    focusTarget: content
+    focusTarget: search.visible ? search : content
     contentWidth: fittedContentWidth(Commons.Style.space(424))
     contentHeight: fittedContentHeight(content.implicitHeight)
 
@@ -274,9 +326,63 @@ Ui.BarWidget {
           Layout.fillWidth: true
           spacing: Commons.Style.space(2)
           Label {
-            text: root.browsing ? strings.t("repos") : "repotruck"
+            text: "repotruck"
             font.bold: true
             font.pixelSize: Commons.Style.font.subtitle
+          }
+          Label {
+            id: slogan
+
+            property int phraseIndex: 0
+            readonly property var phrases: [
+              strings.t("slogan.aboard"),
+              strings.t("slogan.remote"),
+              strings.t("slogan.lane"),
+              strings.t("slogan.repeat"),
+              strings.t("slogan.pitStop"),
+              strings.t("slogan.nextStop")
+            ]
+
+            Layout.fillWidth: true
+            text: phrases[phraseIndex]
+            elide: Text.ElideRight
+            font.pixelSize: Commons.Style.font.caption
+            font.bold: true
+            font.letterSpacing: 0.6
+            opacity: 0.8
+
+            Timer {
+              interval: 2800
+              repeat: true
+              running: panel.open
+              onTriggered: sloganSwap.restart()
+              onRunningChanged: {
+                if (!running) {
+                  sloganSwap.stop()
+                  slogan.opacity = 0.8
+                }
+              }
+            }
+
+            SequentialAnimation {
+              id: sloganSwap
+
+              NumberAnimation {
+                target: slogan
+                property: "opacity"
+                to: 0
+                duration: Commons.Style.duration(100)
+                easing.type: Easing.OutCubic
+              }
+              ScriptAction { script: slogan.phraseIndex = (slogan.phraseIndex + 1) % slogan.phrases.length }
+              NumberAnimation {
+                target: slogan
+                property: "opacity"
+                to: 0.8
+                duration: Commons.Style.duration(150)
+                easing.type: Easing.OutCubic
+              }
+            }
           }
           Label {
             Layout.fillWidth: true
@@ -288,15 +394,6 @@ Ui.BarWidget {
         }
         Action {
           visible: root.installation === "ready"
-          enabled: !root.browsing ? !!root.workspace && !statusCall.busy : true
-          text: root.browsing ? strings.t("back") : strings.t("repos")
-          onClicked: {
-            root.browsing = !root.browsing
-            if (root.browsing) search.forceActiveFocus()
-          }
-        }
-        Action {
-          visible: root.installation === "ready" && !root.browsing
           enabled: !root.busy
           text: strings.t("refresh")
           onClicked: root.refresh("")
@@ -342,43 +439,138 @@ Ui.BarWidget {
         }
       }
 
-      Action {
-        visible: root.installation !== "checking" && !root.browsing
-        enabled: !root.busy
-        text: strings.t("choose")
-        onClicked: {
-          root.showPath = !root.showPath
-          if (root.showPath) customPath.forceActiveFocus()
-        }
-      }
-      RowLayout {
-        Layout.fillWidth: true
-        visible: root.showPath
-        Field {
-          id: customPath
-          Layout.fillWidth: true
-          placeholderText: "/opt/repotruck/repotruck"
-          maximumLength: 4096
-          onAccepted: if (text.trim().startsWith("/")) root.refresh(text.trim())
-        }
-        Action {
-          text: strings.t("verifyPath")
-          enabled: !root.busy && customPath.text.trim().startsWith("/")
-          onClicked: root.refresh(customPath.text.trim())
-        }
-      }
-
       ColumnLayout {
         Layout.fillWidth: true
-        visible: root.installation === "ready" && !root.browsing
+        visible: root.installation === "ready"
         spacing: Commons.Style.space(9)
 
         Label {
           Layout.fillWidth: true
-          visible: statusCall.busy || root.workspaceError !== ""
+          visible: root.loadingRepos || root.workspaceError !== ""
           wrapMode: Text.Wrap
-          text: statusCall.busy ? strings.t("loading") : root.workspaceError
+          text: root.loadingRepos ? strings.t("loading") : root.workspaceError
         }
+        ColumnLayout {
+          Layout.fillWidth: true
+          visible: !!root.workspace && !root.loadingRepos
+          spacing: Commons.Style.space(7)
+
+          RowLayout {
+            Layout.fillWidth: true
+            Field {
+              id: search
+              Layout.fillWidth: true
+              text: root.query
+              onTextEdited: root.query = text
+              placeholderText: strings.t("search")
+              maximumLength: 512
+              Keys.onDownPressed: if (list.count) list.forceActiveFocus()
+            }
+            Action {
+              visible: root.canCloneRepo
+              text: strings.t("clone")
+              onClicked: root.cloneRepo()
+            }
+          }
+          RowLayout {
+            Repeater {
+              model: ["attention", "pinned", "all"]
+              delegate: Action {
+                id: filterButton
+                required property string modelData
+                text: strings.t(modelData)
+                selected: root.filter === modelData
+                enabled: modelData !== "pinned" || root.pinsReady
+                onClicked: root.filterOverride = modelData
+              }
+            }
+          }
+          Label {
+            Layout.fillWidth: true
+            visible: !root.repoUrl && list.count === 0
+            text: strings.t("empty")
+          }
+          Label {
+            Layout.fillWidth: true
+            visible: !!root.repoUrl && !root.hasTrackedCheckout && !root.canCloneRepo
+            wrapMode: Text.Wrap
+            text: root.hasUntrackedCheckout ? strings.t("alreadyCloned")
+              : root.checkoutScanFailed ? strings.t("checkoutScanFailed") : strings.t("checkingCheckouts")
+          }
+          ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(count, 6) * Commons.Style.space(32)
+            visible: count > 0
+            clip: true
+            keyNavigationEnabled: true
+            activeFocusOnTab: true
+            model: root.results
+            onCurrentItemChanged: if (activeFocus && currentIndex >= 0 && currentIndex < root.results.length)
+              root.selectedKey = root.results[currentIndex].key
+            onActiveFocusChanged: if (activeFocus && currentIndex >= 0 && currentIndex < root.results.length)
+              root.selectedKey = root.results[currentIndex].key
+            Keys.onReturnPressed: root.openRepo()
+
+            delegate: RowLayout {
+              id: repoRow
+              required property int index
+              required property var modelData
+              width: list.width
+              height: Commons.Style.space(32)
+
+              function selectRepo() {
+                list.currentIndex = index
+                root.selectedKey = modelData.key
+              }
+
+              Action {
+                Layout.fillWidth: true
+                selected: root.currentRepo !== null && root.currentRepo.key === repoRow.modelData.key
+                text: repoRow.modelData.key
+                onClicked: repoRow.selectRepo()
+              }
+              Label {
+                Layout.maximumWidth: Math.floor(list.width * 0.25)
+                elide: Text.ElideRight
+                text: root.repoState(repoRow.modelData)
+                font.pixelSize: Commons.Style.font.caption
+                TapHandler { onTapped: repoRow.selectRepo() }
+              }
+            }
+          }
+          Label {
+            Layout.fillWidth: true
+            visible: root.currentRepo !== null
+            elide: Text.ElideMiddle
+            text: root.localPath || (root.currentRepo ? root.currentRepo.key : "")
+            font.pixelSize: Commons.Style.font.caption
+          }
+          Flow {
+            Layout.fillWidth: true
+            visible: root.currentRepo !== null
+            spacing: Commons.Style.space(3)
+            Action {
+              enabled: root.canOpenRepo
+              text: strings.t("openIn")
+              onClicked: root.openRepo()
+            }
+            Action {
+              enabled: !!root.localPath
+              text: strings.t("copy")
+              onClicked: {
+                Quickshell.execDetached(["wl-copy", "--", root.localPath])
+                root.feedbackText = strings.t("copied")
+              }
+            }
+            Action {
+              enabled: root.pinsReady && !pinCall.busy
+              text: strings.t(root.currentPinned ? "unpin" : "pin")
+              onClicked: root.togglePin()
+            }
+          }
+        }
+
         RowLayout {
           Layout.fillWidth: true
           visible: !!root.workspace && !statusCall.busy
@@ -407,31 +599,7 @@ Ui.BarWidget {
             }
           }
         }
-        Repeater {
-          model: !statusCall.busy ? root.attention.slice(0, 3) : []
-          delegate: RowLayout {
-            id: alertRow
-            required property var modelData
-            Layout.fillWidth: true
-            Action {
-              Layout.fillWidth: true
-              text: alertRow.modelData.key
-              onClicked: {
-                root.selectedKey = alertRow.modelData.key
-                root.query = ""
-                root.filter = "attention"
-                root.browsing = true
-                search.forceActiveFocus()
-              }
-            }
-            Label {
-              Layout.maximumWidth: Math.floor(content.width * 0.44)
-              elide: Text.ElideRight
-              text: root.repoState(alertRow.modelData)
-              font.pixelSize: Commons.Style.font.caption
-            }
-          }
-        }
+
         RowLayout {
           Layout.fillWidth: true
           Label {
@@ -443,7 +611,7 @@ Ui.BarWidget {
           }
           Action {
             text: strings.t("dashboard")
-            onClicked: root.openDashboard([])
+            onClicked: root.launchInTerminal(root.cli([]))
           }
         }
 
@@ -478,7 +646,7 @@ Ui.BarWidget {
           Action {
             visible: root.starState === "auth-required"
             text: strings.t("signIn")
-            onClicked: root.openDashboard(["auth", "login"])
+            onClicked: root.launchInTerminal(root.cli(["auth", "login"]))
           }
           Action {
             visible: root.starState === "error" || root.starState === "auth-expired"
@@ -493,122 +661,29 @@ Ui.BarWidget {
         }
       }
 
-      ColumnLayout {
+      Action {
+        visible: root.installation !== "checking"
+        enabled: !root.busy
+        text: strings.t("choose")
+        onClicked: {
+          root.showPath = !root.showPath
+          if (root.showPath) customPath.forceActiveFocus()
+        }
+      }
+      RowLayout {
         Layout.fillWidth: true
-        visible: root.installation === "ready" && root.browsing
-        spacing: Commons.Style.space(7)
-
+        visible: root.showPath
         Field {
-          id: search
+          id: customPath
           Layout.fillWidth: true
-          text: root.query
-          onTextEdited: root.query = text
-          placeholderText: strings.t("search")
-          maximumLength: 256
-          Keys.onDownPressed: if (list.count) list.forceActiveFocus()
+          placeholderText: "/opt/repotruck/repotruck"
+          maximumLength: 4096
+          onAccepted: if (text.trim().startsWith("/")) root.refresh(text.trim())
         }
-        RowLayout {
-          Repeater {
-            model: ["all", "pinned", "attention"]
-            delegate: Action {
-              id: filterButton
-              required property string modelData
-              text: strings.t(modelData)
-              selected: root.filter === modelData
-              enabled: modelData !== "pinned" || root.pinsReady
-              onClicked: root.filter = modelData
-            }
-          }
-        }
-        Label {
-          Layout.fillWidth: true
-          visible: list.count === 0
-          text: strings.t("empty")
-        }
-        ListView {
-          id: list
-          Layout.fillWidth: true
-          Layout.preferredHeight: Math.min(count, 6) * Commons.Style.space(32)
-          visible: count > 0
-          clip: true
-          keyNavigationEnabled: true
-          activeFocusOnTab: true
-          model: root.results
-          onCurrentItemChanged: if (activeFocus && currentIndex >= 0 && currentIndex < root.results.length)
-            root.selectedKey = root.results[currentIndex].key
-          onActiveFocusChanged: if (activeFocus && currentIndex >= 0 && currentIndex < root.results.length)
-            root.selectedKey = root.results[currentIndex].key
-          Keys.onReturnPressed: root.openRepo(root.currentRepo, "file-manager")
-
-          delegate: RowLayout {
-            id: repoRow
-            required property int index
-            required property var modelData
-            width: list.width
-            height: Commons.Style.space(32)
-
-            function selectRepo() {
-              list.currentIndex = index
-              root.selectedKey = modelData.key
-            }
-
-            Action {
-              Layout.fillWidth: true
-              selected: root.currentRepo !== null && root.currentRepo.key === repoRow.modelData.key
-              text: repoRow.modelData.key
-              onClicked: repoRow.selectRepo()
-            }
-            Label {
-              Layout.maximumWidth: Math.floor(list.width * 0.25)
-              elide: Text.ElideRight
-              text: root.repoState(repoRow.modelData)
-              font.pixelSize: Commons.Style.font.caption
-              TapHandler { onTapped: repoRow.selectRepo() }
-            }
-          }
-        }
-        RowLayout {
-          Layout.fillWidth: true
-          visible: root.currentRepo !== null
-          Label {
-            Layout.fillWidth: true
-            elide: Text.ElideMiddle
-            text: root.localPath || (root.currentRepo ? root.currentRepo.key : "")
-            font.pixelSize: Commons.Style.font.caption
-          }
-          Action {
-            enabled: root.pinsReady && !pinCall.busy
-            text: strings.t(root.currentPinned ? "unpin" : "pin")
-            onClicked: root.togglePin()
-          }
-        }
-        Flow {
-          Layout.fillWidth: true
-          visible: root.currentRepo !== null
-          spacing: Commons.Style.space(3)
-          Action {
-            enabled: root.currentRepo !== null && !root.currentRepo.missing && !launchCall.busy
-            text: strings.t("folder")
-            onClicked: root.openRepo(root.currentRepo, "file-manager")
-          }
-          Action {
-            enabled: root.currentRepo !== null && !root.currentRepo.missing && !launchCall.busy
-            text: strings.t("terminal")
-            onClicked: root.openRepo(root.currentRepo, "terminal")
-          }
-          Action {
-            enabled: root.currentRepo !== null && !root.currentRepo.missing && !!root.localPath && !launchCall.busy
-            text: strings.t("editor")
-            onClicked: root.openRepo(root.currentRepo, "editor")
-          }
-          Action {
-            enabled: !!root.localPath
-            text: strings.t("copy")
-            onClicked: {
-              Quickshell.execDetached(["wl-copy", "--", root.localPath])
-              root.feedbackText = strings.t("copied")
-            }
-          }
+        Action {
+          text: strings.t("verifyPath")
+          enabled: !root.busy && customPath.text.trim().startsWith("/")
+          onClicked: root.refresh(customPath.text.trim())
         }
       }
       Label {

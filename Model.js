@@ -17,6 +17,23 @@ function attention(repo) {
   return repo.missing === true || repo.dirty === true || repo.ahead > 0 || repo.behind > 0
 }
 
+function githubRepoUrl(input, enterpriseHost) {
+  const url = input.trim()
+  const match = /^git@([a-z0-9.-]+):([^\s?#]+)$/i.exec(url)
+    || /^(?:(?:https?|git):\/\/|ssh:\/\/(?:git@)?)?([a-z0-9.-]+)(?::[0-9]+)?\/([^\s?#]+)(?:[?#][^\s]*)?$/i.exec(url)
+  if (!match) return null
+
+  const host = match[1].toLowerCase()
+  if (host !== "github.com" && host !== enterpriseHost) return null
+
+  const repoPath = /^([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\/([a-z0-9][a-z0-9._-]*)\/*$/i.exec(match[2])
+  if (!repoPath) return null
+  const owner = repoPath[1]
+  const name = repoPath[2].replace(/\.git$/, "")
+  const key = owner + "/" + name
+  return { host, key: key.toLowerCase(), url: "https://" + host + "/" + owner + "/" + repoPath[2] }
+}
+
 function matching(repos, pinned, filter, query) {
   const term = query.trim().toLowerCase()
   return repos.filter(repo => {

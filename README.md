@@ -2,23 +2,17 @@
 
 Open a compact [repotruck](https://github.com/sametcn99/repotruck) dashboard from your Omarchy bar. Check workspace status, search tracked repositories, open them in your file manager, editor or terminal, and pin the ones you use most.
 
-## Screenshots
+## Workspace panel
 
 Captured from the Omarchy widget using a demo workspace and a mock GitHub account.
 
-### Workspace overview
-
-![repotruck overview with eight tracked repositories, Git status, and the Star on GitHub action](assets/screenshots/overview.png)
-
-### Local repositories
-
-![Local repository search for studio, with the selected repository's actions below the list](assets/screenshots/local-repositories.png)
+![repotruck workspace panel with Git status, repository search, filters, and repository actions](assets/screenshots/overview.png)
 
 ## Dependencies
 
 - Omarchy 4.5 or newer with its bundled shell, Bash and GNU coreutils.
 - [repotruck](https://sametcn99.github.io/repotruck/#install) with a configured default workspace for the dashboard and repository actions. The widget works with any installation method that provides a working `repotruck` launcher. Script-based installations need the runtime required by that launcher.
-- `wl-copy` from `wl-clipboard` for **Copy path**. Folder, terminal, and editor actions use the applications configured in Omarchy and repotruck.
+- `wl-copy` from `wl-clipboard` for **Copy path**.
 - A GitHub session configured in repotruck for **Star on GitHub**.
 
 ## Install the widget
@@ -35,9 +29,13 @@ If a JavaScript launcher needs the Bun fallback, install Bun in the desktop sess
 
 ## Use the widget
 
-Click the truck in the bar. **Local repositories** opens a searchable list for the configured default workspace. Select a repository to see its path and actions below the list. **Open folder** reveals the selected repository in the file manager. You can also open it in your editor or terminal, copy its path, or pin it. **Open dashboard** opens repotruck's full terminal interface, including sync. Press Escape to close the popup.
+Click the truck in the bar to see workspace status, repository search, and filters in one panel. The panel starts on **Needs attention** when any repo needs attention, **Pinned** when there are pinned repos, or **All** when both groups are empty.
 
-The widget uses repotruck's current GitHub session and shows **Star on GitHub** for an account that hasn't starred the project. When repotruck has saved a confirmed star for that session, the widget uses the same local record as the terminal dashboard and keeps the star row hidden. The local workspace stays usable on CLI versions without `about star-status`. Path and alias search and the editor and copy actions require a CLI version that includes them in `status --json`.
+Paste a GitHub or configured GitHub Enterprise repository URL into search. If the workspace has no local checkout, click **Clone** to run `repotruck clone` in a terminal.
+
+Select a repository and click **Open with…** or press Enter while the list has focus. Omarchy opens a terminal where `repotruck open` lists available apps. Type an app name, such as `file-manager`, and press Enter to launch it. Press Enter on a blank line to cancel. You can also copy the repository's path or pin it. **Open dashboard** opens repotruck's full terminal interface, including sync. Press Escape to close the popup.
+
+The widget uses repotruck's current GitHub session and shows **Star on GitHub** for an account that hasn't starred the project. When repotruck has saved a confirmed star for that session, the widget uses the same local record as the terminal dashboard and keeps the star row hidden. The local workspace stays usable on CLI versions without `about star-status`. Path and alias search and **Copy path** require a CLI version that includes the relevant fields in `status --json`.
 
 The widget runs inside Omarchy's shell and delegates workspace and GitHub operations to the local repotruck CLI. Opening or refreshing the popup checks star status through repotruck. It adds the star only when you choose **Star on GitHub**.
 
